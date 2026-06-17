@@ -15,12 +15,16 @@ export default function VictoryPanel() {
   const handleNextLevel = () => {
     unlockLevel(level + 1);
     // Save gold to progress
-    setTotalGold(useGameStore.getState().gold);
+    const gameGold = useGameStore.getState().gold;
+    const progressGold = useProgressStore.getState().totalGold;
+    setTotalGold(progressGold + gameGold);
     setGameState('levelSelect');
   };
 
   const handleMenu = () => {
-    setTotalGold(useGameStore.getState().gold);
+    const gameGold = useGameStore.getState().gold;
+    const progressGold = useProgressStore.getState().totalGold;
+    setTotalGold(progressGold + gameGold);
     setGameState('menu');
   };
 
