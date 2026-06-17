@@ -51,7 +51,7 @@ export class WaveSpawner {
     }
   }
 
-  private spawnZombie() {
+  spawnZombie() {
     const level = useGameStore.getState().currentLevel;
 
     // Distribute types based on level

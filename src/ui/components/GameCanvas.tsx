@@ -5,15 +5,15 @@ import { CameraManager } from '@/game/engine/CameraManager';
 import { InputManager } from '@/game/engine/InputManager';
 import { GameLoop } from '@/game/engine/GameLoop';
 import { Player } from '@/game/entities/Player';
-import { Zombie } from '@/game/entities/Zombie';
-import { WaveSpawner } from '@/game/entities/WaveSpawner';
 import { GoldPickup } from '@/game/entities/Pickup';
 import { ElbowStrike } from '@/game/skills/ElbowStrike';
 import { BallThrow } from '@/game/skills/BallThrow';
 import { MambaMoment } from '@/game/skills/MambaMoment';
 import { PhysicsWorld } from '@/game/physics/PhysicsWorld';
 import { CollisionHandler } from '@/game/physics/CollisionHandler';
+import { LevelManager } from '@/game/levels/LevelManager';
 import { useGameStore } from '@/store/gameStore';
+import { useProgressStore } from '@/store/progressStore';
 
 export default function GameCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -27,20 +27,21 @@ export default function GameCanvas() {
     const cameraManager = new CameraManager();
     const inputManager = new InputManager();
     const player = new Player(sceneManager.scene);
-    const waveSpawner = new WaveSpawner(sceneManager.scene);
     const physics = new PhysicsWorld();
     const collisionHandler = new CollisionHandler(physics);
+    const levelManager = new LevelManager(sceneManager);
     const pickups: GoldPickup[] = [];
+    const lootedZombies = new Set<import('@/game/entities/Zombie').Zombie>();
 
-    // Track which zombies were already looted
-    const lootedZombies = new Set<Zombie>();
+    // Apply equipped skin
+    const equippedSkin = useProgressStore.getState().equippedSkin;
+    if (equippedSkin !== 'default') {
+      player.applySkin(equippedSkin, sceneManager.scene);
+    }
 
-    // Start first wave
+    // Start level
     const level = useGameStore.getState().currentLevel;
-    waveSpawner.startWave(level, 1);
-
-    // Reset HP for new game
-    useGameStore.getState().setPlayerHp(100);
+    levelManager.startLevel(level);
 
     // Skills
     const elbowStrike = new ElbowStrike();
@@ -59,27 +60,28 @@ export default function GameCanvas() {
         player.update(delta, move);
         cameraManager.follow(player.position, delta);
 
-        // Update wave spawner
-        waveSpawner.update(delta, player.position);
+        // Update level manager (waves or boss)
+        levelManager.update(delta, player.position);
 
-        // Physics sync
+        // Physics
         physics.syncPlayer(player.position);
-        waveSpawner.getAliveZombies().forEach(z => physics.syncZombie(z));
+        levelManager.waveSpawner.getAliveZombies().forEach(z => physics.syncZombie(z));
         physics.step(delta);
 
-        // Collision checks
-        collisionHandler.checkZombiePlayerCollisions(waveSpawner.zombies, player);
+        // Collisions
+        const allZombies = levelManager.waveSpawner.zombies;
+        collisionHandler.checkZombiePlayerCollisions(allZombies, player);
 
-        // Check for newly dead zombies — spawn gold + handle fat explosions
-        for (const z of waveSpawner.zombies) {
+        // Loot dead zombies
+        for (const z of allZombies) {
           if (z.dead && !lootedZombies.has(z)) {
             lootedZombies.add(z);
             pickups.push(new GoldPickup(z.position, z.gold, sceneManager.scene));
-            collisionHandler.checkFatExplosion(z, waveSpawner.zombies, player);
+            collisionHandler.checkFatExplosion(z, allZombies, player);
           }
         }
 
-        // Check pickup collection
+        // Pickup collection
         for (const p of pickups) {
           if (!p.collected && p.checkPickup(player.position)) {
             useGameStore.getState().addGold(p.value);
@@ -89,7 +91,13 @@ export default function GameCanvas() {
         // Skill triggers
         const triggers = inputManager.wasSkillTriggered();
         if (triggers.elbow) {
-          elbowStrike.tryExecute(player.position, waveSpawner.zombies, sceneManager.scene);
+          elbowStrike.tryExecute(player.position, allZombies, sceneManager.scene);
+          // Also damage boss if active
+          const boss = levelManager.getBoss();
+          if (boss && !boss.dead) {
+            const dist = player.position.distanceTo(boss.position);
+            if (dist < 4) boss.takeDamage(30);
+          }
         }
         if (triggers.ball) {
           const raycaster = new THREE.Raycaster();
@@ -109,7 +117,7 @@ export default function GameCanvas() {
         }
 
         // Update ball projectiles
-        ballThrow.update(delta, waveSpawner.zombies, { minX: -20, maxX: 20, minZ: -20, maxZ: 20 });
+        ballThrow.update(delta, allZombies, { minX: -20, maxX: 20, minZ: -20, maxZ: 20 });
 
         // Check player death
         if (useGameStore.getState().playerHp <= 0) {
@@ -127,7 +135,7 @@ export default function GameCanvas() {
     return () => {
       loop.stop();
       sceneManager.scene.remove(player.mesh);
-      waveSpawner.clear();
+      levelManager.cleanup();
       pickups.forEach(p => { if (!p.collected) p.mesh.parent?.remove(p.mesh); });
       window.removeEventListener('resize', handleResize);
     };
