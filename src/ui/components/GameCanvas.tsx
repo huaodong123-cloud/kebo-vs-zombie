@@ -4,6 +4,7 @@ import { SceneManager } from '@/game/engine/SceneManager';
 import { CameraManager } from '@/game/engine/CameraManager';
 import { InputManager } from '@/game/engine/InputManager';
 import { GameLoop } from '@/game/engine/GameLoop';
+import { Player } from '@/game/entities/Player';
 import { useGameStore } from '@/store/gameStore';
 
 export default function GameCanvas() {
@@ -17,6 +18,7 @@ export default function GameCanvas() {
     const sceneManager = new SceneManager(canvas);
     const cameraManager = new CameraManager();
     const inputManager = new InputManager();
+    const player = new Player(sceneManager.scene);
 
     const handleResize = () => {
       sceneManager.onResize(window.innerWidth, window.innerHeight);
@@ -27,7 +29,8 @@ export default function GameCanvas() {
     const loop = new GameLoop(
       (delta) => {
         const move = inputManager.getMovement();
-        cameraManager.follow(new THREE.Vector3(0, 0, 0), delta);
+        player.update(delta, move);
+        cameraManager.follow(player.position, delta);
         useGameStore.getState().updateCooldowns(delta);
         inputManager.clearFrame();
       },
@@ -38,6 +41,7 @@ export default function GameCanvas() {
 
     return () => {
       loop.stop();
+      sceneManager.scene.remove(player.mesh);
       window.removeEventListener('resize', handleResize);
     };
   }, [gameState]);
