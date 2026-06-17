@@ -8,7 +8,11 @@
   },
   "scripts": {
     "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
-    "build": "vite build && tsc -p tsconfig.electron.json && electron-builder",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:electron && electron-builder",
+    "pack": "npm run build:renderer && npm run build:electron && electron-builder --dir",
+    "dist": "npm run build:renderer && npm run build:electron && electron-builder --win portable",
     "preview": "vite preview"
   },
   "keywords": [],
